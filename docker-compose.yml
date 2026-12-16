@@ -1,0 +1,60 @@
+
+services:
+
+  jenkins-controller:
+    image: jenkins/jenkins:lts-jdk21
+    container_name: ciit-fa23-bse-021-atk-jenkins-controller
+
+    ports:
+      - "8081:8080"
+      - "50000:50000"
+
+    volumes:
+      - jenkins-home:/var/jenkins_home
+
+    networks:
+      - jenkins-network
+
+    cpus: 1.5
+    mem_limit: 2g
+
+    restart: unless-stopped
+
+  jenkins-agent:
+    build:
+      context: ./agent
+
+    container_name: ciit-fa23-bse-021-atk-jenkins-agent
+
+    depends_on:
+      - jenkins-controller
+
+    environment:
+      JENKINS_URL: http://jenkins-controller:8080/
+      JENKINS_AGENT_NAME: ciit-fa23-bse-021-atk-linux
+      JENKINS_SECRET: ${JENKINS_SECRET}
+      JENKINS_WEB_SOCKET: "true"
+      JENKINS_AGENT_WORKDIR: /home/jenkins/agent
+
+    volumes:
+      - agent-workspace:/home/jenkins/agent
+
+    networks:
+      - jenkins-network
+
+    cpus: 1.0
+    mem_limit: 1g
+
+    restart: unless-stopped
+
+volumes:
+  jenkins-home:
+    name: ciit-fa23-bse-021-atk-jenkins-home
+
+  agent-workspace:
+    name: ciit-fa23-bse-021-atk-agent-workspace
+
+networks:
+  jenkins-network:
+    name: ciit-fa23-bse-021-atk-jenkins-network
+    driver: bridge

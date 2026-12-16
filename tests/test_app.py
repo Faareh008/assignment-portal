@@ -30,7 +30,7 @@ def test_valid_submission_is_saved_and_displayed(client, tmp_path):
     )
 
     assert response.status_code == 200
-    assert b"Assignment submitted successfully!" in response.data
+    assert b"WRONG SUCCESS MESSAGE" in response.data
     assert b"Test Student" in response.data
     assert b"FA23-BSE-001" in response.data
     assert b"DevOps Lab Assignment" in response.data

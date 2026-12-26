@@ -26,6 +26,7 @@ The pipeline also generates JSON and JUnit test reports, archives build artifact
 - Execute tests using Docker and Docker Compose.
 - Generate and archive test reports.
 - Send test reports to a local Flask report receiver.
+- Configure automatic Jenkins builds through GitHub webhooks.
 - Demonstrate successful, failed and corrected builds.
 - Demonstrate that failed tests prevent deployment.
 - Verify application data persistence after container removal and redeployment.
@@ -41,10 +42,12 @@ The pipeline also generates JSON and JUnit test reports, archives build artifact
 | pytest-json-report | JSON test report generation |
 | Git | Version control |
 | GitHub | Source code repository |
+| GitHub Webhooks | Automatic pipeline triggering |
 | Jenkins | CI/CD automation |
 | Docker | Containerization |
 | Docker Compose | Multi-container orchestration |
 | Linux | Jenkins Agent environment |
+| ngrok | Public access to local Jenkins |
 | PowerShell | Windows command-line operations |
 
 ## 4. Project Structure
@@ -151,6 +154,8 @@ The Assignment Submission Portal will be available in your browser.
 The application uses the `DATA_DIR` environment variable to determine where submissions are stored. Its default data directory is the project's `data` folder.
 
 The application also supports the `PORT` environment variable to configure its listening port.
+
+The application listens on `0.0.0.0` so it can accept connections from outside its container.
 
 ## 8. Automated Testing
 
@@ -302,7 +307,7 @@ docker compose -f compose.yaml up -d
 
 Previously saved submissions remain available because the application uses the named `portal-data` volume.
 
-**Important:** Avoid `docker compose down -v` when you want to preserve stored submissions, because this command removes Compose-managed volumes.
+**Important:** Avoid `docker compose down -v` when you want to preserve stored submissions, because this command removes Compose-managed volumes. The application data volume is configured as an external volume.
 
 ## 11. Jenkins Controller-Agent Architecture
 
@@ -391,6 +396,7 @@ Jenkins is configured to retrieve the pipeline directly from GitHub using Pipeli
 | Pipeline Definition | Pipeline script from SCM |
 | SCM | Git |
 | Script Path | Jenkinsfile |
+| Jenkins Job | ciit-fa23-bse-021-atk-assignment-portal |
 
 ### Pipeline Stages
 
@@ -415,7 +421,7 @@ Builds the Assignment Submission Portal Docker image using the current Jenkins b
 Example:
 
 ```text
-assignment-portal:12
+assignment-portal:16
 ```
 
 **5. Test with Docker**
@@ -448,19 +454,34 @@ Jenkins archives JUnit and JSON test reports through the `post` section of the J
 
 This makes test results and report artifacts available on the Jenkins build page.
 
-### Automatic Pipeline Trigger
+### Automatic Pipeline Trigger Using GitHub Webhook
 
-The current Jenkins pipeline uses SCM polling:
+The Jenkins pipeline is automatically triggered when changes are pushed to the GitHub repository.
 
-```groovy
-triggers {
-    pollSCM('H/2 * * * *')
-}
-```
+The project uses a GitHub webhook instead of periodic SCM polling.
 
-Jenkins checks the GitHub repository approximately every two minutes for changes.
+Jenkins job configuration:
 
-This is SCM polling rather than a GitHub webhook.
+- Job: `ciit-fa23-bse-021-atk-assignment-portal`
+- Build trigger: **GitHub hook trigger for GITScm polling**
+
+GitHub webhook configuration:
+
+| Setting | Configuration |
+|---|---|
+| Payload URL | `https://YOUR-NGROK-DOMAIN/github-webhook/` |
+| Content type | `application/json` |
+| SSL verification | Enabled |
+| Events | Just the push event |
+| Active | Enabled |
+
+The `YOUR-NGROK-DOMAIN` placeholder must be replaced with the current public ngrok domain forwarding to Jenkins on port `8081`.
+
+When a developer pushes changes to GitHub, GitHub sends a webhook notification to Jenkins. Jenkins detects the repository changes and automatically starts a new pipeline build.
+
+The webhook was tested successfully, and GitHub returned an HTTP 200 response.
+
+**Note:** The free ngrok URL can change when the tunnel restarts. If the public URL changes, the GitHub webhook Payload URL must also be updated.
 
 ## 14. Local JSON Report Receiver
 
@@ -476,21 +497,19 @@ The receiver runs outside Docker on the local Windows computer.
 - Health endpoint: `/health`
 - Output file: `test-report.json`
 
-### 14.1 Configure the Receiver Token
+### 14.1 Configure and Start the Receiver
 
-The receiver requires an authentication token.
+The receiver requires an authentication token stored in the local `.env` file.
 
-The token is stored in the local `.env` file and must not be committed to GitHub.
+The `receiver.py` application uses `python-dotenv` to load environment variables from `.env` automatically.
 
-Load the token into PowerShell without displaying its value:
+The `.env` file must contain:
 
-```powershell
-Get-Content .\.env | ForEach-Object {
-    if ($_ -match '^\s*REPORT_RECEIVER_TOKEN=(.*)$') {
-        $env:REPORT_RECEIVER_TOKEN = $matches[1].Trim().Trim('"').Trim("'")
-    }
-}
+```text
+REPORT_RECEIVER_TOKEN=your-secret-token
 ```
+
+Use your actual configured token locally. Never commit the `.env` file or share the token publicly.
 
 Start the receiver:
 
@@ -544,8 +563,9 @@ Security practices:
 - Sensitive credentials are not committed to the repository.
 - The report receiver requires token authentication.
 - Jenkins credentials are used instead of hardcoding secrets in the pipeline.
+- The Jenkins Agent uses the Docker socket to execute Docker commands.
 
-The Jenkins Agent uses the Docker socket to execute Docker commands. This grants the Agent powerful control over the local Docker environment, so this configuration should only be used in a trusted lab environment.
+The Docker socket gives the Agent powerful control over the local Docker environment. Therefore, this configuration should only be used in a trusted lab environment.
 
 ## 16. Failure Detection and Recovery Demonstration
 
@@ -602,7 +622,7 @@ All three tests passed again:
 
 The corrected code was committed and pushed to GitHub.
 
-Jenkins detected the update, executed the pipeline successfully and deployed the corrected Docker image.
+Jenkins detected the update through the GitHub webhook, executed the pipeline successfully and deployed the corrected Docker image.
 
 The application continued using the same `portal-data` volume, so previously saved submissions remained available after redeployment.
 
@@ -677,6 +697,7 @@ The project also demonstrates:
 - Jenkins build reporting.
 - JSON and JUnit report generation.
 - Local report delivery.
+- GitHub webhook-based automatic triggering.
 - Failed-build detection.
 - Prevention of deployment when tests fail.
 - Successful recovery after correcting a defect.
@@ -696,3 +717,7 @@ http://localhost:8081
 **Assignment Submission Portal**
 
 http://localhost:5000
+
+**Report Receiver Health Endpoint**
+
+http://localhost:5001/health

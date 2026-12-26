@@ -6,6 +6,7 @@ pipeline {
 
     environment {
         IMAGE_TAG = "assignment-portal:${BUILD_NUMBER}"
+        DOCKERHUB_IMAGE = "faareh21/assignment-portal"
     }
 
     options {
@@ -153,7 +154,7 @@ pipeline {
                     fi
 
                     if [ "$COPY_STATUS" -ne 0 ]; then
-                        echo "ERROR: Could not collect Compose test report."
+                        echo "ERROR: Could not collect Compose test reports."
                         exit 1
                     fi
                 '''
@@ -161,21 +162,21 @@ pipeline {
         }
 
         stage('Deploy') {
-    steps {
-        sh '''
-            echo "Both test stages passed."
-            echo "Deploying Assignment Portal using Docker Compose..."
+            steps {
+                sh '''
+                    echo "Both test stages passed."
+                    echo "Deploying Assignment Portal using Docker Compose..."
 
-            docker volume inspect portal-data
+                    docker volume inspect portal-data
 
-            docker rm -f assignment-portal-deploy >/dev/null 2>&1 || true
+                    docker rm -f assignment-portal-deploy >/dev/null 2>&1 || true
 
-            docker compose -p assignment-portal -f compose.yaml up -d --no-build --force-recreate portal
+                    docker compose -p assignment-portal -f compose.yaml up -d --no-build --force-recreate portal
 
-            docker compose -p assignment-portal -f compose.yaml ps
-        '''
-    }
-}
+                    docker compose -p assignment-portal -f compose.yaml ps
+                '''
+            }
+        }
 
         stage('Generate Report') {
             steps {
@@ -215,6 +216,41 @@ print('JSON report generated successfully.')
                     ]) {
                         sh '.venv/bin/python send_report.py'
                     }
+                }
+            }
+        }
+
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USERNAME',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+
+                        echo "Logging in to Docker Hub..."
+
+                        printf '%s' "$DOCKERHUB_TOKEN" | docker login \
+                            --username "$DOCKERHUB_USERNAME" \
+                            --password-stdin
+
+                        echo "Tagging image with Git commit SHA..."
+
+                        docker tag "$IMAGE_TAG" \
+                            "$DOCKERHUB_IMAGE:$REPORT_COMMIT"
+
+                        echo "Pushing image to Docker Hub..."
+
+                        docker push "$DOCKERHUB_IMAGE:$REPORT_COMMIT"
+
+                        echo "Docker Hub push completed successfully."
+
+                        docker logout
+                    '''
                 }
             }
         }

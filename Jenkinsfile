@@ -178,6 +178,58 @@ pipeline {
             }
         }
 
+        stage('Health Check Verification') {
+            steps {
+                sh '''
+                    echo "Waiting for Assignment Portal to become healthy..."
+
+                    for i in $(seq 1 30); do
+                        STATUS=$(docker inspect \
+                            --format='{{.State.Health.Status}}' \
+                            assignment-portal-deploy)
+
+                        echo "Health status: $STATUS"
+
+                        if [ "$STATUS" = "healthy" ]; then
+                            echo "Portal is healthy!"
+                            break
+                        fi
+
+                        if [ "$STATUS" = "unhealthy" ]; then
+                            echo "ERROR: Portal is unhealthy."
+                            docker logs assignment-portal-deploy
+                            exit 1
+                        fi
+
+                        if [ "$i" -eq 30 ]; then
+                            echo "ERROR: Health check timed out."
+                            docker logs assignment-portal-deploy
+                            exit 1
+                        fi
+
+                        sleep 5
+                    done
+
+                    echo "Checking HTTP response..."
+
+                    python3 -c "
+import urllib.request
+
+response = urllib.request.urlopen(
+    'http://127.0.0.1:5000/',
+    timeout=10
+)
+
+print('HTTP Status:', response.status)
+
+assert response.status == 200
+
+print('Portal HTTP verification successful!')
+"
+                '''
+            }
+        }
+
         stage('Generate Report') {
             steps {
                 sh '''

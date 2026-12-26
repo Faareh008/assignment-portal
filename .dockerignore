@@ -1,0 +1,12 @@
+.venv/
+.git/
+.github/
+.pytest_cache/
+__pycache__/
+*.pyc
+.env
+data/
+submissions.json
+pytest-report.json
+test-report.json
+screenshots/

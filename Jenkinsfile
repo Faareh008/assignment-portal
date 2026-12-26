@@ -4,6 +4,10 @@ pipeline {
         label 'ciit-fa23-bse-021-atk-linux'
     }
 
+    environment {
+        IMAGE_TAG = "assignment-portal:${BUILD_NUMBER}"
+    }
+
     options {
         timestamps()
         disableConcurrentBuilds()
@@ -34,10 +38,12 @@ pipeline {
         stage('Environment Check') {
             steps {
                 sh '''
-                    echo "Checking Agent environment..."
+                    echo "Checking Jenkins Agent..."
                     python3 --version
                     git --version
-                    echo "Agent workspace:"
+                    docker --version
+                    docker compose version
+                    echo "Workspace:"
                     pwd
                 '''
             }
@@ -53,18 +59,133 @@ pipeline {
             }
         }
 
-        stage('Test') {
+        stage('Build') {
             steps {
-                catchError(
-                    buildResult: 'FAILURE',
-                    stageResult: 'FAILURE'
-                ) {
-                    sh '''
-                        .venv/bin/python -m pytest \
+                sh '''
+                    echo "Building Assignment Portal Docker image..."
+                    docker build -t "$IMAGE_TAG" .
+                    docker images "$IMAGE_TAG"
+                '''
+            }
+        }
+
+        stage('Test with Docker') {
+            steps {
+                sh '''
+                    set +e
+
+                    TEST_CONTAINER="portal-docker-test-${BUILD_NUMBER}"
+
+                    docker rm -f "$TEST_CONTAINER" >/dev/null 2>&1
+
+                    echo "Running tests inside Docker container..."
+
+                    docker run \
+                        --name "$TEST_CONTAINER" \
+                        "$IMAGE_TAG" \
+                        python -m pytest -v \
+                        --junitxml=/tmp/docker-junit.xml \
                         --json-report \
-                        --json-report-file=pytest-report.json
-                    '''
-                }
+                        --json-report-file=/tmp/pytest-report.json
+
+                    TEST_STATUS=$?
+
+                    docker cp \
+                        "$TEST_CONTAINER":/tmp/docker-junit.xml \
+                        docker-junit.xml
+
+                    COPY_STATUS=$?
+
+                    docker cp \
+                        "$TEST_CONTAINER":/tmp/pytest-report.json \
+                        pytest-report.json
+
+                    JSON_STATUS=$?
+
+                    docker rm -f "$TEST_CONTAINER" >/dev/null 2>&1
+
+                    if [ "$TEST_STATUS" -ne 0 ]; then
+                        exit "$TEST_STATUS"
+                    fi
+
+                    if [ "$COPY_STATUS" -ne 0 ] || [ "$JSON_STATUS" -ne 0 ]; then
+                        echo "ERROR: Could not collect Docker test reports."
+                        exit 1
+                    fi
+                '''
+            }
+        }
+
+        stage('Test with Compose') {
+            steps {
+                sh '''
+                    set +e
+
+                    TEST_CONTAINER="portal-compose-test-${BUILD_NUMBER}"
+
+                    docker compose -f compose.yaml build test
+
+                    BUILD_STATUS=$?
+
+                    if [ "$BUILD_STATUS" -ne 0 ]; then
+                        exit "$BUILD_STATUS"
+                    fi
+
+                    docker rm -f "$TEST_CONTAINER" >/dev/null 2>&1
+
+                    echo "Running tests using Docker Compose..."
+
+                    docker compose -f compose.yaml run \
+                        --name "$TEST_CONTAINER" \
+                        --no-deps \
+                        test \
+                        python -m pytest -v \
+                        --junitxml=/tmp/compose-junit.xml
+
+                    TEST_STATUS=$?
+
+                    docker cp \
+                        "$TEST_CONTAINER":/tmp/compose-junit.xml \
+                        compose-junit.xml
+
+                    COPY_STATUS=$?
+
+                    docker rm -f "$TEST_CONTAINER" >/dev/null 2>&1
+
+                    if [ "$TEST_STATUS" -ne 0 ]; then
+                        exit "$TEST_STATUS"
+                    fi
+
+                    if [ "$COPY_STATUS" -ne 0 ]; then
+                        echo "ERROR: Could not collect Compose test report."
+                        exit 1
+                    fi
+                '''
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                sh '''
+                    echo "Both test stages passed."
+                    echo "Deploying Assignment Portal..."
+
+                    docker volume inspect portal-data
+
+                    docker rm -f assignment-portal-deploy \
+                        >/dev/null 2>&1 || true
+
+                    docker run -d \
+                        --name assignment-portal-deploy \
+                        --restart unless-stopped \
+                        -p 5000:5000 \
+                        -e DATA_DIR=/app/data \
+                        -e PORT=5000 \
+                        -v portal-data:/app/data \
+                        "$IMAGE_TAG"
+
+                    docker ps
+                '''
             }
         }
 
@@ -72,7 +193,7 @@ pipeline {
             steps {
                 sh '''
                     if [ ! -f pytest-report.json ]; then
-                        echo "ERROR: Pytest JSON report was not generated."
+                        echo "ERROR: JSON report not found."
                         exit 1
                     fi
 
@@ -86,15 +207,6 @@ print('Failed:', summary.get('failed', 0))
 print('JSON report generated successfully.')
 "
                 '''
-            }
-        }
-
-        stage('Archive Artifacts') {
-            steps {
-                archiveArtifacts(
-                    artifacts: 'pytest-report.json',
-                    fingerprint: true
-                )
             }
         }
 
@@ -117,6 +229,21 @@ print('JSON report generated successfully.')
                     }
                 }
             }
+        }
+    }
+
+    post {
+        always {
+            junit(
+                testResults: '*-junit.xml',
+                allowEmptyResults: true
+            )
+
+            archiveArtifacts(
+                artifacts: 'pytest-report.json,*-junit.xml',
+                allowEmptyArchive: true,
+                fingerprint: true
+            )
         }
     }
 }

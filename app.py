@@ -1,13 +1,22 @@
 
 from flask import Flask, render_template, request, redirect, url_for
 import json
+import os
 from pathlib import Path
 from urllib.parse import urlparse
 
 app = Flask(__name__)
 
-# File where valid submissions will be saved
-DATA_FILE = Path(__file__).with_name("submissions.json")
+# Read data directory from environment variable
+DATA_DIR = Path(
+    os.environ.get("DATA_DIR", str(Path(__file__).with_name("data")))
+)
+
+# Store submissions inside the data directory
+DATA_FILE = DATA_DIR / "submissions.json"
+
+# Read application port from environment variable
+PORT = int(os.environ.get("PORT", "5000"))
 
 
 def load_submissions():
@@ -24,6 +33,8 @@ def load_submissions():
 
 def save_submissions(submissions):
     """Save submissions to a JSON file."""
+    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+
     with DATA_FILE.open("w", encoding="utf-8") as file:
         json.dump(submissions, file, indent=4)
 
@@ -87,4 +98,8 @@ def home():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(
+        host="0.0.0.0",
+        port=PORT,
+        debug=False
+    )

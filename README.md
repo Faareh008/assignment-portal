@@ -10,7 +10,9 @@ This project implements containerization, automated testing and Continuous Integ
 
 The Jenkins architecture uses a separate Controller and Linux Agent. The Controller manages pipeline execution, while the Agent performs the actual build, testing and deployment tasks.
 
-The pipeline also generates JSON and JUnit test reports, archives build artifacts and sends test reports to a local Flask report receiver.
+The pipeline also generates JSON and JUnit test reports, archives build artifacts, sends test reports to a local Flask report receiver and automatically publishes Docker images to Docker Hub.
+
+It also verifies application health after deployment using Docker health checks and HTTP status verification.
 
 ## 2. Project Objectives
 
@@ -30,6 +32,9 @@ The pipeline also generates JSON and JUnit test reports, archives build artifact
 - Demonstrate successful, failed and corrected builds.
 - Demonstrate that failed tests prevent deployment.
 - Verify application data persistence after container removal and redeployment.
+- Automatically publish Docker images to Docker Hub.
+- Tag published Docker images using Git commit SHA.
+- Verify application deployment using Docker health checks and HTTP status verification.
 
 ## 3. Technologies Used
 
@@ -46,6 +51,7 @@ The pipeline also generates JSON and JUnit test reports, archives build artifact
 | Jenkins | CI/CD automation |
 | Docker | Containerization |
 | Docker Compose | Multi-container orchestration |
+| Docker Hub | Docker image registry and automated image publishing |
 | Linux | Jenkins Agent environment |
 | ngrok | Public access to local Jenkins |
 | PowerShell | Windows command-line operations |
@@ -54,39 +60,39 @@ The pipeline also generates JSON and JUnit test reports, archives build artifact
 
 ```text
 assignment-portal/
-│
-├── app.py
-├── receiver.py
-├── send_report.py
-├── send_email.py
-├── requirements.txt
-├── Dockerfile
-├── .dockerignore
-├── Jenkinsfile
-├── docker-compose.yml
-├── compose.yaml
-├── README.md
-├── .gitignore
-│
-├── agent/
-│   └── Dockerfile
-│
-├── templates/
-│   └── index.html
-│
-├── tests/
-│   └── test_app.py
-│
-├── data/
-│   └── submissions.json
-│
-├── docs/
-│   └── index.html
-│
-└── .github/
-    └── workflows/
-        ├── ci.yml
-        └── pages.yml
+|
+|-- app.py
+|-- receiver.py
+|-- send_report.py
+|-- send_email.py
+|-- requirements.txt
+|-- Dockerfile
+|-- .dockerignore
+|-- Jenkinsfile
+|-- docker-compose.yml
+|-- compose.yaml
+|-- README.md
+|-- .gitignore
+|
+|-- agent/
+|   |-- Dockerfile
+|
+|-- templates/
+|   |-- index.html
+|
+|-- tests/
+|   |-- test_app.py
+|
+|-- data/
+|   |-- submissions.json
+|
+|-- docs/
+|   |-- index.html
+|
+|-- .github/
+    |-- workflows/
+        |-- ci.yml
+        |-- pages.yml
 ```
 
 Note: Runtime data, virtual environments, generated reports and secret files may be excluded from Git using `.gitignore` and `.dockerignore`.
@@ -309,6 +315,41 @@ Previously saved submissions remain available because the application uses the n
 
 **Important:** Avoid `docker compose down -v` when you want to preserve stored submissions, because this command removes Compose-managed volumes. The application data volume is configured as an external volume.
 
+### 10.7 Docker Health Check
+
+The Docker Compose configuration includes a health check for the application container.
+
+The health check sends a request to:
+
+```text
+http://127.0.0.1:5000/
+```
+
+Health check configuration:
+
+| Setting | Value |
+|---|---|
+| Interval | 10 seconds |
+| Timeout | 5 seconds |
+| Retries | 5 |
+| Start Period | 15 seconds |
+
+Check the application container health:
+
+```powershell
+docker inspect --format='{{.State.Health.Status}}' assignment-portal-deploy
+```
+
+Expected result:
+
+```text
+healthy
+```
+
+The Jenkins pipeline also includes a Health Check Verification stage. It waits for the container to become healthy and verifies that the deployed application returns HTTP status code `200`.
+
+This confirms that the application is running correctly after deployment.
+
 ## 11. Jenkins Controller-Agent Architecture
 
 The project uses two separate Docker containers for Jenkins.
@@ -400,11 +441,11 @@ Jenkins is configured to retrieve the pipeline directly from GitHub using Pipeli
 
 ### Pipeline Stages
 
-The Jenkins pipeline contains nine stages, executed in the following order:
+The Jenkins pipeline contains eleven stages, executed in the following order:
 
 **1. Checkout**
 
-Retrieves the latest project code from GitHub.
+Retrieves the latest project code from GitHub and records the current Git commit SHA for reporting and Docker image tagging.
 
 **2. Environment Check**
 
@@ -432,7 +473,7 @@ It generates JUnit and JSON test reports and removes the temporary test containe
 
 **6. Test with Compose**
 
-Runs the same automated tests using the Docker Compose test service.
+Runs the automated tests using the Docker Compose test service.
 
 **7. Deploy**
 
@@ -440,19 +481,43 @@ Deploys the application only when both Docker and Compose test stages pass.
 
 The deployment uses the persistent `portal-data` Docker volume.
 
-**8. Generate Report**
+**8. Health Check Verification**
+
+Verifies that the deployed application container is healthy using Docker health status.
+
+The pipeline waits for the container to become healthy and sends an HTTP request to the deployed application.
+
+It verifies that the application returns HTTP status code `200`.
+
+**9. Generate Report**
 
 Reads the generated JSON test report and displays the total, passed and failed test counts.
 
-**9. Send Report**
+**10. Send Report**
 
 Sends the test report to the local Flask report receiver using Jenkins credentials.
+
+**11. Push to Docker Hub**
+
+Publishes the successfully built Docker image to the Docker Hub repository:
+
+```text
+faareh21/assignment-portal
+```
+
+The image is tagged using the Git commit SHA to identify the exact source-code version.
+
+Jenkins retrieves Docker Hub credentials securely using the Jenkins credential ID `dockerhub-credentials`.
+
+The pipeline logs in, tags the image, pushes it to Docker Hub and logs out.
 
 ### Test Result Archiving
 
 Jenkins archives JUnit and JSON test reports through the `post` section of the Jenkinsfile.
 
 This makes test results and report artifacts available on the Jenkins build page.
+
+The pipeline uses an `always` post condition so report archiving is attempted even when a pipeline stage fails.
 
 ### Automatic Pipeline Trigger Using GitHub Webhook
 
@@ -557,21 +622,85 @@ report-receiver-token
 
 The Jenkinsfile retrieves this credential using `withCredentials`.
 
-Security practices:
+### Docker Hub Credentials
+
+The Docker Hub username and Personal Access Token are stored separately in Jenkins using the Username with password credential type.
+
+Credential configuration:
+
+| Setting | Value |
+|---|---|
+| Credential Type | Username with password |
+| Username | `faareh21` |
+| Credential ID | `dockerhub-credentials` |
+| Password | Docker Hub Personal Access Token |
+
+The Jenkins pipeline accesses these credentials through `withCredentials` when publishing Docker images.
+
+### Security Practices
 
 - The `.env` file is excluded from Git.
 - Sensitive credentials are not committed to the repository.
 - The report receiver requires token authentication.
 - Jenkins credentials are used instead of hardcoding secrets in the pipeline.
+- Docker Hub authentication uses a Personal Access Token.
+- Docker credentials are not written directly into the Jenkinsfile.
 - The Jenkins Agent uses the Docker socket to execute Docker commands.
 
 The Docker socket gives the Agent powerful control over the local Docker environment. Therefore, this configuration should only be used in a trusted lab environment.
 
-## 16. Failure Detection and Recovery Demonstration
+## 16. Docker Hub Image Registry
+
+The project includes automatic Docker image publishing to Docker Hub as part of the Jenkins CI/CD pipeline.
+
+### Docker Hub Repository
+
+Repository:
+
+https://hub.docker.com/repository/docker/faareh21/assignment-portal
+
+Docker Hub username:
+
+```text
+faareh21
+```
+
+The Docker Hub repository is configured as public.
+
+### Automatic Image Publishing
+
+After successful testing, deployment, health verification and report delivery, the Jenkins pipeline:
+
+1. Authenticates with Docker Hub using Jenkins credentials.
+2. Tags the Docker image using the Git commit SHA.
+3. Pushes the image to the Docker Hub repository.
+4. Logs out of Docker Hub.
+
+Example published image:
+
+```text
+faareh21/assignment-portal:568deac2a7d935c9fe4d8027ffc0b758b1319b0b
+```
+
+Using the Git commit SHA as the image tag helps identify which source-code version was used to build the image.
+
+### Pull the Published Image
+
+A published image can be downloaded using:
+
+```powershell
+docker pull faareh21/assignment-portal:568deac2a7d935c9fe4d8027ffc0b758b1319b0b
+```
+
+The example tag above was verified in the Docker Hub repository. New successful pipeline builds can publish additional commit-based tags.
+
+This demonstrates automated Docker image publishing and version identification using Git commit SHA values.
+
+## 17. Failure Detection and Recovery Demonstration
 
 The pipeline was tested with successful, failed and corrected test scenarios.
 
-### 16.1 Successful Build
+### 17.1 Successful Build
 
 All three application tests passed.
 
@@ -581,9 +710,9 @@ All three application tests passed.
 
 The Docker tests and Compose tests completed successfully.
 
-The Jenkins pipeline deployed the application and sent the test report to the local receiver.
+The Jenkins pipeline deployed the application, verified its health, sent the test report to the local receiver and published the Docker image to Docker Hub.
 
-### 16.2 Failed Build
+### 17.2 Failed Build
 
 A test assertion was deliberately changed from the correct expected HTTP status code of `200` to an incorrect expected status code of `500`.
 
@@ -599,14 +728,18 @@ The Docker test stage failed, and the following stages were skipped:
 
 - Test with Compose
 - Deploy
+- Health Check Verification
 - Generate Report
 - Send Report
+- Push to Docker Hub
 
 The existing application deployment remained running.
 
 The previously saved submissions remained visible because the failed pipeline did not remove or replace the existing deployment or its persistent data volume.
 
-### 16.3 Corrected Build
+Jenkins still attempts to archive available test reports through its `post` section.
+
+### 17.3 Corrected Build
 
 The original correct assertion was restored:
 
@@ -622,13 +755,13 @@ All three tests passed again:
 
 The corrected code was committed and pushed to GitHub.
 
-Jenkins detected the update through the GitHub webhook, executed the pipeline successfully and deployed the corrected Docker image.
+Jenkins detected the update through the GitHub webhook, executed the pipeline successfully, verified the application health, sent the report and published the Docker image.
 
 The application continued using the same `portal-data` volume, so previously saved submissions remained available after redeployment.
 
 This demonstrates automated failure detection, deployment protection and recovery after correcting a defect.
 
-## 17. Docker Volume and Resource Monitoring
+## 18. Docker Volume and Resource Monitoring
 
 Docker volumes were inspected to verify persistent storage.
 
@@ -660,7 +793,7 @@ This command displays:
 
 The Jenkins Controller and Agent have separate configured resource limits.
 
-## 18. GitHub Actions and Additional Files
+## 19. GitHub Actions and Additional Files
 
 The repository also contains GitHub Actions workflows under:
 
@@ -680,13 +813,15 @@ Other project files include:
 
 The Jenkins Controller-Agent pipeline is the primary CI implementation described in this assignment.
 
-## 19. Conclusion
+## 20. Conclusion
 
 The Assignment Submission Portal demonstrates web application development, Docker containerization, automated testing and Continuous Integration.
 
 The application can run independently using Docker or Docker Compose. Docker named volumes preserve assignment submissions even when application containers are removed and recreated.
 
-Jenkins automates the build, testing and deployment process through a nine-stage pipeline. The Controller manages pipeline execution, while the Linux Agent performs the actual tasks.
+Jenkins automates the build, testing, deployment, health verification, report delivery and Docker image publishing process through an eleven-stage pipeline.
+
+The Controller manages pipeline execution, while the Linux Agent performs the actual tasks.
 
 The project also demonstrates:
 
@@ -701,14 +836,23 @@ The project also demonstrates:
 - Failed-build detection.
 - Prevention of deployment when tests fail.
 - Successful recovery after correcting a defect.
+- Docker health checks.
+- HTTP 200 deployment verification.
+- Automatic Docker Hub image publishing.
+- Git commit SHA-based Docker image tagging.
+- Secure Docker Hub authentication through Jenkins credentials.
 
 The successful, failed and corrected build demonstrations show how CI automation helps identify defects, protect existing deployments and maintain application reliability.
 
-## 20. Repository and Dashboard
+## 21. Repository and Dashboard
 
 **GitHub Repository**
 
 https://github.com/Faareh008/assignment-portal
+
+**Docker Hub Repository**
+
+https://hub.docker.com/repository/docker/faareh21/assignment-portal
 
 **Jenkins Dashboard**
 

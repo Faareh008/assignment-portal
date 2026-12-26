@@ -165,29 +165,21 @@ pipeline {
         }
 
         stage('Deploy') {
-            steps {
-                sh '''
-                    echo "Both test stages passed."
-                    echo "Deploying Assignment Portal..."
+    steps {
+        sh '''
+            echo "Both test stages passed."
+            echo "Deploying Assignment Portal using Docker Compose..."
 
-                    docker volume inspect portal-data
+            docker volume inspect portal-data
 
-                    docker rm -f assignment-portal-deploy \
-                        >/dev/null 2>&1 || true
+            docker rm -f assignment-portal-deploy >/dev/null 2>&1 || true
 
-                    docker run -d \
-                        --name assignment-portal-deploy \
-                        --restart unless-stopped \
-                        -p 5000:5000 \
-                        -e DATA_DIR=/app/data \
-                        -e PORT=5000 \
-                        -v portal-data:/app/data \
-                        "$IMAGE_TAG"
+            docker compose -p assignment-portal -f compose.yaml up -d --no-build --force-recreate portal
 
-                    docker ps
-                '''
-            }
-        }
+            docker compose -p assignment-portal -f compose.yaml ps
+        '''
+    }
+}
 
         stage('Generate Report') {
             steps {

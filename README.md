@@ -4,13 +4,13 @@
 
 The Assignment Submission Portal is a Flask-based web application that allows students to submit assignment details through an online form.
 
-The application collects student information, validates submission details, saves submissions, and displays them on the portal.
+The application collects student information, validates submission details, saves submissions and displays them on the portal.
 
-This project implements automated software testing and Continuous Integration using **Jenkins, Docker, Git, Python and Pytest**.
+This project implements containerization, automated testing and Continuous Integration using Python, Flask, Pytest, Docker, Docker Compose, Jenkins, Git and GitHub.
 
-The Jenkins architecture uses a separate Controller and Linux Agent. The Controller manages pipeline execution, while the Agent performs the actual build and testing tasks.
+The Jenkins architecture uses a separate Controller and Linux Agent. The Controller manages pipeline execution, while the Agent performs the actual build, testing and deployment tasks.
 
-The pipeline also generates JSON test reports, archives build artifacts, and sends reports to a local Flask report receiver.
+The pipeline also generates JSON and JUnit test reports, archives build artifacts and sends test reports to a local Flask report receiver.
 
 ## 2. Project Objectives
 
@@ -18,14 +18,17 @@ The pipeline also generates JSON test reports, archives build artifacts, and sen
 - Validate student information and submission URLs.
 - Store and display assignment submissions.
 - Implement automated testing using Pytest.
+- Containerize the application using Docker.
+- Use Docker named volumes for persistent data storage.
 - Configure Jenkins Controller-Agent architecture.
 - Run Jenkins Controller and Agent in separate Docker containers.
-- Automate the build and testing process through a Jenkins pipeline.
-- Generate JSON test reports.
-- Archive test reports as Jenkins build artifacts.
-- Send test reports to a local report receiver.
-- Demonstrate successful builds, failed builds and corrected builds.
-- Demonstrate Agent disconnection, build queueing and recovery.
+- Automate building, testing and deployment through a Jenkins pipeline.
+- Execute tests using Docker and Docker Compose.
+- Generate and archive test reports.
+- Send test reports to a local Flask report receiver.
+- Demonstrate successful, failed and corrected builds.
+- Demonstrate that failed tests prevent deployment.
+- Verify application data persistence after container removal and redeployment.
 
 ## 3. Technologies Used
 
@@ -38,9 +41,9 @@ The pipeline also generates JSON test reports, archives build artifacts, and sen
 | pytest-json-report | JSON test report generation |
 | Git | Version control |
 | GitHub | Source code repository |
-| Jenkins | Continuous Integration automation |
+| Jenkins | CI/CD automation |
 | Docker | Containerization |
-| Docker Compose | Controller-Agent orchestration |
+| Docker Compose | Multi-container orchestration |
 | Linux | Jenkins Agent environment |
 | PowerShell | Windows command-line operations |
 
@@ -54,8 +57,11 @@ assignment-portal/
 ├── send_report.py
 ├── send_email.py
 ├── requirements.txt
+├── Dockerfile
+├── .dockerignore
 ├── Jenkinsfile
 ├── docker-compose.yml
+├── compose.yaml
 ├── README.md
 ├── .gitignore
 │
@@ -68,6 +74,9 @@ assignment-portal/
 ├── tests/
 │   └── test_app.py
 │
+├── data/
+│   └── submissions.json
+│
 ├── docs/
 │   └── index.html
 │
@@ -77,6 +86,8 @@ assignment-portal/
         └── pages.yml
 ```
 
+Note: Runtime data, virtual environments, generated reports and secret files may be excluded from Git using `.gitignore` and `.dockerignore`.
+
 ## 5. Application Features
 
 1. Student assignment submission form.
@@ -84,29 +95,31 @@ assignment-portal/
 3. Assignment title and submission URL fields.
 4. Required-field validation.
 5. Submission URL validation.
-6. Saving and displaying assignment submissions.
+6. Saving assignment submissions in JSON format.
+7. Displaying saved submissions on the portal.
+8. Persistent storage using Docker named volumes.
 
 ## 6. Installation and Setup
 
 ### 6.1 Clone the Repository
 
-```bash
+```powershell
 git clone https://github.com/Faareh008/assignment-portal.git
 ```
 
 Navigate to the project directory:
 
-```bash
+```powershell
 cd assignment-portal
 ```
 
 ### 6.2 Create a Python Virtual Environment
 
-```bash
+```powershell
 python -m venv .venv
 ```
 
-Activate it in Windows PowerShell:
+Activate it:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
@@ -119,7 +132,7 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-## 7. Running the Flask Application
+## 7. Running the Flask Application Locally
 
 Start the application:
 
@@ -127,13 +140,17 @@ Start the application:
 python app.py
 ```
 
-Open:
+Open the following address in your browser:
 
 ```text
-http://127.0.0.1:5000
+http://localhost:5000
 ```
 
 The Assignment Submission Portal will be available in your browser.
+
+The application uses the `DATA_DIR` environment variable to determine where submissions are stored. Its default data directory is the project's `data` folder.
+
+The application also supports the `PORT` environment variable to configure its listening port.
 
 ## 8. Automated Testing
 
@@ -149,9 +166,9 @@ python -m pytest -v
 
 | Test Case | Description |
 |---|---|
-| test_valid_submission_is_saved_and_displayed | Checks that a valid submission is accepted, saved and displayed. |
-| test_missing_registration_number_is_rejected | Checks that a missing registration number is rejected. |
-| test_invalid_submission_url_is_rejected | Checks that an invalid submission URL is rejected. |
+| `test_valid_submission_is_saved_and_displayed` | Checks that a valid submission is accepted, saved and displayed. |
+| `test_missing_registration_number_is_rejected` | Checks that a missing registration number is rejected. |
+| `test_invalid_submission_url_is_rejected` | Checks that an invalid submission URL is rejected. |
 
 Expected successful result:
 
@@ -159,9 +176,137 @@ Expected successful result:
 3 passed
 ```
 
-## 9. Jenkins Controller-Agent Architecture
+The tests use temporary storage so test submissions do not modify the actual application data.
 
-The project uses two separate Docker containers.
+## 9. Docker Configuration
+
+The project includes a `Dockerfile` to build a container image for the Flask application.
+
+### 9.1 Build the Docker Image
+
+```powershell
+docker build -t assignment-portal:v1 .
+```
+
+### 9.2 Verify the Image
+
+```powershell
+docker images assignment-portal
+```
+
+### 9.3 Create a Persistent Volume
+
+```powershell
+docker volume create portal-data
+```
+
+### 9.4 Run the Application Container
+
+```powershell
+docker run -d --name assignment-portal -p 5000:5000 -v portal-data:/app/data assignment-portal:v1
+```
+
+Open:
+
+```text
+http://localhost:5000
+```
+
+### 9.5 Check Container Status
+
+```powershell
+docker ps
+```
+
+### 9.6 Verify Data Persistence
+
+First, submit an assignment through the application.
+
+Remove the application container:
+
+```powershell
+docker rm -f assignment-portal
+```
+
+Run the same image again using the same volume:
+
+```powershell
+docker run -d --name assignment-portal -p 5000:5000 -v portal-data:/app/data assignment-portal:v1
+```
+
+Open the application again:
+
+```text
+http://localhost:5000
+```
+
+Previously saved submissions remain available because the named volume stores application data independently of the container.
+
+Inspect the volume:
+
+```powershell
+docker volume inspect portal-data
+```
+
+## 10. Running the Application with Docker Compose
+
+The project provides a separate `compose.yaml` file for running the application and executing automated tests.
+
+### 10.1 Validate Compose Configuration
+
+```powershell
+docker compose -f compose.yaml config
+```
+
+### 10.2 Run Automated Tests
+
+```powershell
+docker compose -f compose.yaml run --rm test
+```
+
+Expected result:
+
+```text
+3 passed
+```
+
+### 10.3 Start the Application
+
+```powershell
+docker compose -f compose.yaml up -d --build
+```
+
+Open:
+
+```text
+http://localhost:5000
+```
+
+### 10.4 Check Running Services
+
+```powershell
+docker compose -f compose.yaml ps
+```
+
+### 10.5 Stop the Application
+
+```powershell
+docker compose -f compose.yaml down
+```
+
+### 10.6 Restart and Verify Persistence
+
+```powershell
+docker compose -f compose.yaml up -d
+```
+
+Previously saved submissions remain available because the application uses the named `portal-data` volume.
+
+**Important:** Avoid `docker compose down -v` when you want to preserve stored submissions, because this command removes Compose-managed volumes.
+
+## 11. Jenkins Controller-Agent Architecture
+
+The project uses two separate Docker containers for Jenkins.
 
 ### Jenkins Controller
 
@@ -174,7 +319,7 @@ The Controller manages Jenkins jobs, pipeline execution, build history and commu
 
 ### Jenkins Linux Agent
 
-The Linux Agent performs the actual pipeline tasks, including dependency installation, testing and report generation.
+The Linux Agent performs the actual pipeline tasks, including dependency installation, Docker image building, automated testing and deployment.
 
 - Container: `ciit-fa23-bse-021-atk-jenkins-agent`
 - Node name: `ciit-fa23-bse-021-atk-linux`
@@ -185,55 +330,57 @@ The Linux Agent performs the actual pipeline tasks, including dependency install
 
 ### Separate Persistent Volumes
 
-The Controller and Agent use separate Docker volumes so their data and workspaces remain independent.
+The Controller and Agent use separate Docker volumes so their Jenkins data and workspaces remain independent.
 
-## 10. Running Jenkins with Docker Compose
+## 12. Running Jenkins with Docker Compose
+
+The Jenkins Controller-Agent configuration is defined in `docker-compose.yml`.
 
 Start Docker Desktop first.
 
-Build and start the Controller and Agent:
+### 12.1 Build and Start Jenkins
 
 ```powershell
-docker compose up -d --build
+docker compose -f docker-compose.yml up -d --build
 ```
 
-Check container status:
+### 12.2 Check Container Status
 
 ```powershell
-docker compose ps
+docker compose -f docker-compose.yml ps
 ```
 
-View Controller logs:
+### 12.3 View Controller Logs
 
 ```powershell
-docker compose logs jenkins-controller
+docker compose -f docker-compose.yml logs jenkins-controller
 ```
 
-View Agent logs:
+### 12.4 View Agent Logs
 
 ```powershell
-docker compose logs jenkins-agent
+docker compose -f docker-compose.yml logs jenkins-agent
 ```
 
-Open Jenkins:
+### 12.5 Open Jenkins Dashboard
 
 ```text
 http://localhost:8081
 ```
 
-Stop the containers:
+### 12.6 Stop Jenkins Containers
 
 ```powershell
-docker compose down
+docker compose -f docker-compose.yml down
 ```
 
-The named persistent volumes are retained when containers are stopped or removed with this command.
+The named persistent volumes are retained when containers are stopped or removed using this command.
 
-## 11. Jenkins Pipeline Configuration
+## 13. Jenkins Pipeline Configuration
 
 The pipeline is defined in the root-level `Jenkinsfile`.
 
-Jenkins is configured to retrieve the pipeline directly from GitHub.
+Jenkins is configured to retrieve the pipeline directly from GitHub using Pipeline script from SCM.
 
 ### Repository Configuration
 
@@ -247,7 +394,7 @@ Jenkins is configured to retrieve the pipeline directly from GitHub.
 
 ### Pipeline Stages
 
-The Jenkins pipeline contains seven stages:
+The Jenkins pipeline contains nine stages, executed in the following order:
 
 **1. Checkout**
 
@@ -255,31 +402,55 @@ Retrieves the latest project code from GitHub.
 
 **2. Environment Check**
 
-Checks the Linux Agent environment, Python version, Git version and workspace.
+Checks the Linux Agent environment, including Python, Git, Docker and Docker Compose versions.
 
 **3. Install Dependencies**
 
-Creates a Python virtual environment and installs packages from `requirements.txt`.
+Creates a Python virtual environment and installs the required packages from `requirements.txt`.
 
-**4. Test**
+**4. Build**
 
-Executes the automated Pytest test cases and generates `pytest-report.json`.
+Builds the Assignment Submission Portal Docker image using the current Jenkins build number as its tag.
 
-**5. Generate Report**
+Example:
 
-Reads the generated JSON report and displays the total, passed and failed test counts.
+```text
+assignment-portal:12
+```
 
-**6. Archive Artifacts**
+**5. Test with Docker**
 
-Archives `pytest-report.json` in Jenkins so it can be downloaded from the build page.
+Runs the automated Pytest test cases inside a Docker container.
 
-**7. Send Report**
+It generates JUnit and JSON test reports and removes the temporary test container after execution.
 
-Sends the test results to the local Flask report receiver.
+**6. Test with Compose**
+
+Runs the same automated tests using the Docker Compose test service.
+
+**7. Deploy**
+
+Deploys the application only when both Docker and Compose test stages pass.
+
+The deployment uses the persistent `portal-data` Docker volume.
+
+**8. Generate Report**
+
+Reads the generated JSON test report and displays the total, passed and failed test counts.
+
+**9. Send Report**
+
+Sends the test report to the local Flask report receiver using Jenkins credentials.
+
+### Test Result Archiving
+
+Jenkins archives JUnit and JSON test reports through the `post` section of the Jenkinsfile.
+
+This makes test results and report artifacts available on the Jenkins build page.
 
 ### Automatic Pipeline Trigger
 
-The Jenkins pipeline uses SCM polling:
+The current Jenkins pipeline uses SCM polling:
 
 ```groovy
 triggers {
@@ -289,7 +460,9 @@ triggers {
 
 Jenkins checks the GitHub repository approximately every two minutes for changes.
 
-## 12. Local JSON Report Receiver
+This is SCM polling rather than a GitHub webhook.
+
+## 14. Local JSON Report Receiver
 
 The project includes a Flask-based report receiver in `receiver.py`.
 
@@ -303,35 +476,33 @@ The receiver runs outside Docker on the local Windows computer.
 - Health endpoint: `/health`
 - Output file: `test-report.json`
 
-### Starting the Receiver
+### 14.1 Configure the Receiver Token
 
-The receiver requires a secret token.
+The receiver requires an authentication token.
 
-Keep `REPORT_RECEIVER_TOKEN` in the local `.env` file and do not commit that file to GitHub.
+The token is stored in the local `.env` file and must not be committed to GitHub.
 
-Load the token into PowerShell without displaying it:
+Load the token into PowerShell without displaying its value:
 
 ```powershell
-$line = Get-Content .env | Where-Object {
-    $_ -match '^REPORT_RECEIVER_TOKEN='
-} | Select-Object -First 1
-
-$env:REPORT_RECEIVER_TOKEN = $line.Substring(
-    'REPORT_RECEIVER_TOKEN='.Length
-)
+Get-Content .\.env | ForEach-Object {
+    if ($_ -match '^\s*REPORT_RECEIVER_TOKEN=(.*)$') {
+        $env:REPORT_RECEIVER_TOKEN = $matches[1].Trim().Trim('"').Trim("'")
+    }
+}
 ```
 
 Start the receiver:
 
 ```powershell
-python receiver.py
+python .\receiver.py
 ```
 
-Keep the receiver running while Jenkins executes the pipeline.
+Keep this PowerShell window open while Jenkins executes the pipeline.
 
-### Checking Receiver Health
+### 14.2 Check Receiver Health
 
-Open another PowerShell window:
+Open another PowerShell window and run:
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:5001/health
@@ -345,7 +516,7 @@ status
 receiver running
 ```
 
-### Report Delivery
+### 14.3 Report Delivery
 
 The Jenkins Agent sends the report to:
 
@@ -355,9 +526,9 @@ http://host.docker.internal:5001/report
 
 The receiver verifies the authentication token and saves the received JSON report as `test-report.json`.
 
-## 13. Jenkins Credentials and Security
+## 15. Jenkins Credentials and Security
 
-The report receiver token is stored as a Jenkins Secret Text credential.
+The report receiver token is stored in Jenkins as a Secret Text credential.
 
 Credential ID:
 
@@ -367,15 +538,20 @@ report-receiver-token
 
 The Jenkinsfile retrieves this credential using `withCredentials`.
 
-The `.env` file is excluded from Git using `.gitignore`.
+Security practices:
 
-Sensitive credentials should never be committed to the repository or included in screenshots.
+- The `.env` file is excluded from Git.
+- Sensitive credentials are not committed to the repository.
+- The report receiver requires token authentication.
+- Jenkins credentials are used instead of hardcoding secrets in the pipeline.
 
-## 14. Failure Detection and Recovery Demonstration
+The Jenkins Agent uses the Docker socket to execute Docker commands. This grants the Agent powerful control over the local Docker environment, so this configuration should only be used in a trusted lab environment.
+
+## 16. Failure Detection and Recovery Demonstration
 
 The pipeline was tested with successful, failed and corrected test scenarios.
 
-### Successful Build
+### 16.1 Successful Build
 
 All three application tests passed.
 
@@ -383,11 +559,13 @@ All three application tests passed.
 3 passed
 ```
 
-The Jenkins build completed successfully, and the JSON report was archived and sent to the local receiver.
+The Docker tests and Compose tests completed successfully.
 
-### Failed Build
+The Jenkins pipeline deployed the application and sent the test report to the local receiver.
 
-A test assertion was deliberately changed to an incorrect expected success message.
+### 16.2 Failed Build
+
+A test assertion was deliberately changed from the correct expected HTTP status code of `200` to an incorrect expected status code of `500`.
 
 Pytest detected the incorrect assertion.
 
@@ -395,13 +573,26 @@ Pytest detected the incorrect assertion.
 1 failed, 2 passed
 ```
 
-Jenkins marked the overall build as failed.
+Jenkins marked the build as failed.
 
-The pipeline continued to generate the report, archive the JSON artifact and send the failure report to the local receiver.
+The Docker test stage failed, and the following stages were skipped:
 
-### Corrected Build
+- Test with Compose
+- Deploy
+- Generate Report
+- Send Report
 
-The original correct assertion was restored.
+The existing application deployment remained running.
+
+The previously saved submissions remained visible because the failed pipeline did not remove or replace the existing deployment or its persistent data volume.
+
+### 16.3 Corrected Build
+
+The original correct assertion was restored:
+
+```python
+assert response.status_code == 200
+```
 
 All three tests passed again:
 
@@ -409,29 +600,31 @@ All three tests passed again:
 3 passed
 ```
 
-The final corrected Jenkins build completed successfully.
+The corrected code was committed and pushed to GitHub.
 
-This demonstrates automated failure detection and successful recovery after fixing a defect.
+Jenkins detected the update, executed the pipeline successfully and deployed the corrected Docker image.
 
-## 15. Controller-Agent Queueing Demonstration
+The application continued using the same `portal-data` volume, so previously saved submissions remained available after redeployment.
 
-The Controller-Agent architecture was also tested by stopping the Linux Agent while keeping the Controller running.
+This demonstrates automated failure detection, deployment protection and recovery after correcting a defect.
 
-The demonstration included:
+## 17. Docker Volume and Resource Monitoring
 
-1. Both Controller and Agent running.
-2. Stopping the Jenkins Agent container.
-3. Keeping the Jenkins Controller operational.
-4. Triggering a pipeline build while the Agent was unavailable.
-5. Observing the build waiting in the Jenkins queue.
-6. Restarting the Agent.
-7. Observing the queued build execute automatically.
+Docker volumes were inspected to verify persistent storage.
 
-The queued build completed successfully after the Agent reconnected.
+List Docker volumes:
 
-## 16. Docker Resource Monitoring
+```powershell
+docker volume ls
+```
 
-Docker resource usage was checked using:
+Inspect the application data volume:
+
+```powershell
+docker volume inspect portal-data
+```
+
+Monitor container resource usage:
 
 ```powershell
 docker stats --no-stream
@@ -445,9 +638,9 @@ This command displays:
 - Block input and output.
 - Running process count.
 
-The Controller and Agent have separate configured resource limits.
+The Jenkins Controller and Agent have separate configured resource limits.
 
-## 17. GitHub Actions and Additional Features
+## 18. GitHub Actions and Additional Files
 
 The repository also contains GitHub Actions workflows under:
 
@@ -455,33 +648,51 @@ The repository also contains GitHub Actions workflows under:
 .github/workflows/
 ```
 
-These workflows support additional CI and GitHub Pages functionality.
+These include:
 
-The project includes the following additional files:
+- `ci.yml`: Additional GitHub Actions CI workflow.
+- `pages.yml`: GitHub Pages deployment workflow.
 
-- `send_email.py`: Email notification functionality.
+Other project files include:
+
+- `send_email.py`: Additional email notification functionality.
 - `docs/index.html`: Static demonstration website.
-- `.github/workflows/ci.yml`: GitHub Actions workflow.
-- `.github/workflows/pages.yml`: GitHub Pages deployment workflow.
 
-The Jenkins Controller-Agent pipeline described in this README is the primary CI implementation for this assignment.
+The Jenkins Controller-Agent pipeline is the primary CI implementation described in this assignment.
 
-## 18. Conclusion
+## 19. Conclusion
 
-The Assignment Submission Portal demonstrates web application development, automated testing and Continuous Integration.
+The Assignment Submission Portal demonstrates web application development, Docker containerization, automated testing and Continuous Integration.
 
-Jenkins automates the software testing process through a seven-stage pipeline. Docker provides isolated Controller and Agent environments, while separate persistent volumes maintain their data independently.
+The application can run independently using Docker or Docker Compose. Docker named volumes preserve assignment submissions even when application containers are removed and recreated.
 
-The project also demonstrates JSON report generation, artifact archiving, local report delivery, automatic build queueing and recovery after Agent disconnection.
+Jenkins automates the build, testing and deployment process through a nine-stage pipeline. The Controller manages pipeline execution, while the Linux Agent performs the actual tasks.
 
-Successful, failed and corrected builds demonstrate how automated testing helps identify software defects and verify their correction.
+The project also demonstrates:
 
-## 19. Repository
+- Automated testing using Pytest.
+- Docker-based testing.
+- Docker Compose-based testing.
+- Persistent data storage.
+- Jenkins build reporting.
+- JSON and JUnit report generation.
+- Local report delivery.
+- Failed-build detection.
+- Prevention of deployment when tests fail.
+- Successful recovery after correcting a defect.
 
-GitHub Repository:
+The successful, failed and corrected build demonstrations show how CI automation helps identify defects, protect existing deployments and maintain application reliability.
+
+## 20. Repository and Dashboard
+
+**GitHub Repository**
 
 https://github.com/Faareh008/assignment-portal
 
-Jenkins Dashboard:
+**Jenkins Dashboard**
 
 http://localhost:8081
+
+**Assignment Submission Portal**
+
+http://localhost:5000

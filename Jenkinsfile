@@ -183,6 +183,8 @@ pipeline {
                 sh '''
                     echo "Waiting for Assignment Portal to become healthy..."
 
+                    HEALTHY=false
+
                     for i in $(seq 1 30); do
                         STATUS=$(docker inspect \
                             --format='{{.State.Health.Status}}' \
@@ -192,6 +194,7 @@ pipeline {
 
                         if [ "$STATUS" = "healthy" ]; then
                             echo "Portal is healthy!"
+                            HEALTHY=true
                             break
                         fi
 
@@ -201,14 +204,14 @@ pipeline {
                             exit 1
                         fi
 
-                        if [ "$i" -eq 30 ]; then
-                            echo "ERROR: Health check timed out."
-                            docker logs assignment-portal-deploy
-                            exit 1
-                        fi
-
                         sleep 5
                     done
+
+                    if [ "$HEALTHY" != "true" ]; then
+                        echo "ERROR: Health check timed out."
+                        docker logs assignment-portal-deploy
+                        exit 1
+                    fi
 
                     echo "Checking HTTP response..."
 
@@ -216,7 +219,7 @@ pipeline {
 import urllib.request
 
 response = urllib.request.urlopen(
-    'http://127.0.0.1:5000/',
+    'http://host.docker.internal:5000/',
     timeout=10
 )
 
